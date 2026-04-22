@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="km">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ball Runner 3D</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body {
+    background:#0d0d1a;
+    font-family: 'Segoe UI', sans-serif;
+    display:flex; flex-direction:column; align-items:center;
+    justify-content:center; min-height:100vh; color:#fff;
+    user-select:none;
+  }
+  #wrapper {
+    width:100%; max-width:700px;
+    padding:0 12px;
+  }
+  #header {
+    display:flex; justify-content:space-between; align-items:center;
+    padding:12px 4px;
+  }
+  .stat { text-align:center; }
+  .stat-label { font-size:11px; color:#888; letter-spacing:1px; text-transform:uppercase; }
+  .stat-val { font-size:22px; font-weight:700; color:#fff; line-height:1.2; }
+  #score-val { color:#1d9e75; }
+  #best-val  { color:#fac775; }
+  #lives-val { color:#e24b4a; }
+
+  canvas {
+    display:block; width:100%; border-radius:14px;
+    border:1px solid #2a2a4a;
+    background:#1a1a2e;
+    cursor:pointer; touch-action:none;
+  }
+
+  #msg {
+    text-align:center; padding:10px 0 6px;
+    font-size:14px; color:#aaa; min-height:32px;
+  }
+  #msg span { color:#7f77dd; font-weight:600; }
+
+  #controls {
+    display:flex; gap:10px; justify-content:center;
+    padding:8px 0 16px;
+  }
+  button {
+    padding:10px 28px; font-size:14px; font-weight:600;
+    border-radius:10px; border:none; cursor:pointer;
+    transition: transform 0.1s, opacity 0.1s;
+  }
+  button:active { transform:scale(0.96); }
+  #btn-start {
+    background:#534ab7; color:#fff;
+  }
+  #btn-jump {
+    background:#1d9e75; color:#fff;
+  }
+
+  #how-to {
+    background:#161628; border:1px solid #2a2a4a;
+    border-radius:10px; padding:12px 16px; margin-bottom:12px;
+    font-size:13px; color:#999; line-height:1.8;
+  }
+  #how-to strong { color:#ccc; }
+
+  #overlay {
+    position:absolute; inset:0; display:flex;
+    flex-direction:column; align-items:center; justify-content:center;
+    background:rgba(13,13,26,0.82); border-radius:14px;
+    pointer-events:none; transition:opacity 0.3s;
+  }
+  #overlay.hidden { opacity:0; pointer-events:none; }
+  #overlay h2 { font-size:28px; font-weight:800; color:#fff; margin-bottom:6px; }
+  #overlay p  { font-size:15px; color:#aaa; }
+
+  #canvas-wrap { position:relative; width:100%; }
+</style>
+</head>
+<body>
+<div id="wrapper">
+
+  <div id="header">
+    <div class="stat">
+      <div class="stat-label">Score</div>
+      <div class="stat-val" id="score-val">0</div>
+    </div>
+    <div style="font-size:20px; font-weight:800; letter-spacing:2px; color:#534ab7;">BALL RUNNER 3D</div>
+    <div style="display:flex;gap:20px;">
+      <div class="stat">
+        <div class="stat-label">Best</div>
+        <div class="stat-val" id="best-val">0</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">Lives</div>
+        <div class="stat-val" id="lives-val">❤️❤️❤️</div>
+      </div>
+    </div>
+  </div>
+
+  <div id="canvas-wrap">
+    <canvas id="gc"></canvas>
+    <div id="overlay">
+      <h2>🎮 Ball Runner 3D</h2>
+      <p>ចុច Start ដើម្បីចាប់ផ្តើម</p>
+    </div>
+  </div>
+
+  <div id="msg"><span>ចុច Start</span> ដើម្បីចាប់ផ្តើម • Jump ឬ Spacebar ដើម្បីលោត</div>
+
+  <div id="controls">
+    <button id="btn-start" onclick="startGame()">▶ Start</button>
+    <button id="btn-jump" onclick="jump()">↑ Jump</button>
+  </div>
+
+  <div id="how-to">
+    <strong>របៀបលេង:</strong><br>
+    • ប្រមូល <strong style="color:#fac775">⬡ Gold Rings</strong> — +1 Score<br>
+    • ជៀស <strong style="color:#e24b4a">■ Blocks</strong> — ប្រសិនបើ Hit 3 ដង Game Over<br>
+    • Speed កើនឡើងដោយស្វ័យប្រវត្តិ | Keyboard: <strong>Space / ↑</strong>
+  </div>
+
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const canvas = document.getElementById('gc');
+const overlay = document.getElementById('overlay');
+const msgEl   = document.getElementById('msg');
+
+function resizeCanvas() {
+  const w = canvas.parentElement.clientWidth;
+  const h = Math.round(w * 0.56);
+  canvas.width  = w;
+  canvas.height = h;
+  if (renderer) {
+    renderer.setSize(w, h);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  }
+}
+
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.shadowMap.enabled = true;
+renderer.setClearColor(0x1a1a2e);
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0x1a1a2e, 20, 65);
+
+const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 100);
+camera.position.set(0, 4, 10);
+camera.lookAt(0, 1, 0);
+
+resizeCanvas();
+
+// Lights
+scene.add(new THREE.AmbientLight(0xffffff, 0.45));
+const sun = new THREE.DirectionalLight(0xffffff, 0.9);
+sun.position.set(5, 12, 5);
+sun.castShadow = true;
+scene.add(sun);
+const ptL = new THREE.PointLight(0x7f77dd, 2, 24);
+ptL.position.set(0, 5, 0);
+scene.add(ptL);
+
+// Floor
+const floorMat = new THREE.MeshLambertMaterial({ color: 0x2d2d4e });
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(7, 400), floorMat);
+floor.rotation.x = -Math.PI / 2;
+floor.position.z = -180;
+floor.receiveShadow = true;
+scene.add(floor);
+
+// Grid (scrolling)
+const grid = new THREE.GridHelper(400, 80, 0x534ab7, 0x3a3a5c);
+grid.position.z = -180;
+scene.add(grid);
+
+// Side walls (decorative)
+const wallMat = new THREE.MeshLambertMaterial({ color: 0x222244, transparent: true, opacity: 0.5 });
+const wallL = new THREE.Mesh(new THREE.PlaneGeometry(400, 4), wallMat);
+wallL.position.set(-3.5, 2, -180); wallL.rotation.y = Math.PI / 2; scene.add(wallL);
+const wallR = new THREE.Mesh(new THREE.PlaneGeometry(400, 4), wallMat);
+wallR.position.set(3.5, 2, -180); wallR.rotation.y = -Math.PI / 2; scene.add(wallR);
+
+// Ball
+const ballGeo = new THREE.SphereGeometry(0.42, 20, 20);
+const ballMat = new THREE.MeshPhongMaterial({ color: 0x1d9e75, shininess: 90, emissive: 0x0a5038 });
+const ball = new THREE.Mesh(ballGeo, ballMat);
+ball.position.set(0, 0.42, 0);
+ball.castShadow = true;
+scene.add(ball);
+
+// Shadow under ball
+const shadowGeo = new THREE.CircleGeometry(0.35, 16);
+const shadowMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35 });
+const ballShadow = new THREE.Mesh(shadowGeo, shadowMat);
+ballShadow.rotation.x = -Math.PI / 2;
+ballShadow.position.y = 0.01;
+scene.add(ballShadow);
+
+// Stars background
+const starGeo = new THREE.BufferGeometry();
+const starVerts = [];
+for (let i = 0; i < 800; i++) {
+  starVerts.push((Math.random()-0.5)*100, Math.random()*20+2, -(Math.random()*200));
+}
+starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starVerts, 3));
+const starMat = new THREE.PointsMaterial({ color: 0xffffff, size: 0.08 });
+scene.add(new THREE.Points(starGeo, starMat));
+
+const laneColors = [0xe24b4a, 0xef9f27, 0x534ab7, 0xd85a30, 0x185fa5, 0xd4537e];
+let obstacles = [], coins = [];
+let vy = 0, onGround = true;
+let running = false, over = false;
+let score = 0, best = 0, lives = 3, speed = 0.13, frame = 0;
+let animId = null;
+
+function setMsg(txt) { msgEl.innerHTML = txt; }
+
+function showLives(n) {
+  const hearts = ['', '❤️', '❤️❤️', '❤️❤️❤️'];
+  document.getElementById('lives-val').textContent = hearts[Math.max(0,n)] || '💀';
+}
+
+function makeObstacle() {
+  const h = 0.45 + Math.random() * 0.9;
+  const w = 0.55 + Math.random() * 0.55;
+  const geo = new THREE.BoxGeometry(w, h, w);
+  const col = laneColors[Math.floor(Math.random() * laneColors.length)];
+  const mat = new THREE.MeshPhongMaterial({ color: col, emissive: new THREE.Color(col).multiplyScalar(0.25) });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.castShadow = true;
+  const lane = (Math.random() - 0.5) * 4.2;
+  mesh.position.set(lane, h / 2, -22);
+  scene.add(mesh);
+  obstacles.push({ mesh, h, w, lane });
+}
+
+function makeCoin() {
+  const geo = new THREE.TorusGeometry(0.2, 0.07, 8, 18);
+  const mat = new THREE.MeshPhongMaterial({ color: 0xfac775, emissive: 0xba7517, shininess: 120 });
+  const mesh = new THREE.Mesh(geo, mat);
+  const lane = (Math.random() - 0.5) * 4;
+  mesh.position.set(lane, 0.8 + Math.random() * 1.4, -22);
+  scene.add(mesh);
+  coins.push(mesh);
+}
+
+function clearAll() {
+  obstacles.forEach(o => scene.remove(o.mesh));
+  coins.forEach(c => scene.remove(c));
+  obstacles = []; coins = [];
+}
+
+function jump() {
+  if (!running || over) return;
+  if (onGround) { vy = 0.2; onGround = false; }
+}
+
+function startGame() {
+  if (animId) cancelAnimationFrame(animId);
+  clearAll();
+  score = 0; lives = 3; speed = 0.13; frame = 0; over = false;
+  ball.position.set(0, 0.42, 0);
+  vy = 0; onGround = true; running = true;
+  document.getElementById('score-val').textContent = 0;
+  showLives(3);
+  overlay.classList.add('hidden');
+  setMsg('<span>Jump</span> ដើម្បីលោត • ប្រមូល <span style="color:#fac775">Rings</span> • ជៀស <span style="color:#e24b4a">Blocks</span>!');
+  animate();
+}
+
+function endGame() {
+  over = true; running = false;
+  if (score > best) {
+    best = score;
+    document.getElementById('best-val').textContent = best;
+  }
+  overlay.classList.remove('hidden');
+  overlay.innerHTML = `<h2>💀 Game Over!</h2><p>Score: <strong style="color:#1d9e75">${score}</strong> &nbsp;|&nbsp; Best: <strong style="color:#fac775">${best}</strong></p><p style="margin-top:8px;font-size:13px;color:#777">ចុច Start ម្តងទៀត</p>`;
+  setMsg('ចុច <span>Start</span> ដើម្បីលេងម្ដងទៀត!');
+}
+
+function checkHit(o) {
+  const bx = ball.position.x, by = ball.position.y, bz = ball.position.z;
+  const ox = o.mesh.position.x, oz = o.mesh.position.z;
+  const dx = Math.abs(bx - ox), dz = Math.abs(bz - oz);
+  if (dx > (o.w / 2 + 0.38) || dz > (o.w / 2 + 0.38)) return false;
+  const topOfBox = o.h;
+  return by - 0.42 < topOfBox;
+}
+
+function flashColor(col) {
+  ptL.color.setHex(col);
+  setTimeout(() => ptL.color.setHex(0x7f77dd), 200);
+}
+
+function animate() {
+  animId = requestAnimationFrame(animate);
+  if (!running || over) return;
+
+  frame++;
+  speed = 0.13 + Math.floor(score / 6) * 0.02;
+
+  // Physics
+  vy -= 0.013;
+  ball.position.y += vy;
+  if (ball.position.y <= 0.42) { ball.position.y = 0.42; vy = 0; onGround = true; }
+  ball.rotation.x += 0.09;
+
+  // Shadow follows ball
+  ballShadow.position.x = ball.position.x;
+  ballShadow.position.z = ball.position.z;
+  const shadowScale = Math.max(0.3, 1 - (ball.position.y - 0.42) * 0.3);
+  ballShadow.scale.set(shadowScale, shadowScale, 1);
+
+  // Spawn
+  if (frame % 55 === 0) makeObstacle();
+  if (frame % 70 === 0) makeCoin();
+  if (frame % 130 === 0 && Math.random() > 0.4) makeObstacle();
+
+  // Move obstacles
+  for (let i = obstacles.length - 1; i >= 0; i--) {
+    const o = obstacles[i];
+    o.mesh.position.z += speed;
+    o.mesh.rotation.y += 0.02;
+    if (checkHit(o)) {
+      lives--;
+      showLives(lives);
+      scene.remove(o.mesh);
+      obstacles.splice(i, 1);
+      flashColor(0xe24b4a);
+      ball.material.emissive.setHex(0x7a0000);
+      setTimeout(() => ball.material.emissive.setHex(0x0a5038), 300);
+      if (lives <= 0) { endGame(); return; }
+      continue;
+    }
+    if (o.mesh.position.z > 7) { scene.remove(o.mesh); obstacles.splice(i, 1); }
+  }
+
+  // Move coins
+  for (let i = coins.length - 1; i >= 0; i--) {
+    const c = coins[i];
+    c.position.z += speed;
+    c.rotation.y += 0.06;
+    c.rotation.z += 0.04;
+    const d = ball.position.distanceTo(c.position);
+    if (d < 0.75) {
+      score++;
+      document.getElementById('score-val').textContent = score;
+      scene.remove(c);
+      coins.splice(i, 1);
+      flashColor(0xfac775);
+      continue;
+    }
+    if (c.position.z > 7) { scene.remove(c); coins.splice(i, 1); }
+  }
+
+  // Scroll grid
+  grid.position.z += speed;
+  if (grid.position.z > 5) grid.position.z -= 5;
+
+  // Camera slight bob
+  camera.position.y = 4 + ball.position.y * 0.25;
+
+  renderer.render(scene, camera);
+}
+
+// Controls
+document.addEventListener('keydown', e => {
+  if (e.code === 'Space' || e.code === 'ArrowUp') { e.preventDefault(); jump(); }
+});
+canvas.addEventListener('click', () => jump());
+canvas.addEventListener('touchstart', e => { e.preventDefault(); jump(); }, { passive: false });
+window.addEventListener('resize', resizeCanvas);
+
+// Initial render
+resizeCanvas();
+renderer.render(scene, camera);
+</script>
+</body>
+</html>
